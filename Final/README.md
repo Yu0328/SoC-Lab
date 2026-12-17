@@ -17,6 +17,7 @@
 | | 硬體（本 IP） | CPU（ARM Cortex-A9 667 MHz） | 硬體 / CPU |
 |---|---|---|---|
 | XTEA-CTR 加解密一張圖 | **519 µs（592 MB/s）** | 32.4 ms（9.5 MB/s） | **62.5 倍** |
+| LFSR 加解密一張圖（對照組） | **518 µs（593 MB/s）** | 1.19 ms（258 MB/s） | **2.3 倍** |
 
 每次加解密，app 都會用 CPU 再算一次並逐 byte 比對，結果全部相同。
 
@@ -286,7 +287,8 @@ testbench 裡有 AXI 記憶體模型，把 RTL 的輸出跟 Python golden model�
 | `insmod` | 出現 `/dev/axicrypt` | ✅ `axicrypt: loaded, major=245 minor=0, GIC 61 -> irq 166` |
 | bench：12 種組合 | 全部和 CPU 相同 | ✅ `BENCH_OK` |
 | HDMI 色條 | 灰階由黑到白，色條顏色正確 | ✅ |
-| demo：BTNC 加密／解密 | 圖變雜訊／變回原圖，結果和 CPU 相同 | ✅ 20 次全部相同，62.4～62.7 倍 |
+| demo：BTNC（XTEA）加密／解密 | 圖變雜訊／變回原圖，結果和 CPU 相同 | ✅ 全部相同，62.4～63.9 倍 |
+| demo：BTNL（LFSR）加密／解密 | 同上；硬體時間跟 XTEA 一樣 | ✅ 全部相同，IP 518 µs、2.2～2.4 倍 |
 
 ---
 
