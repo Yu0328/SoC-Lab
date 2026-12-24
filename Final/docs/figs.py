@@ -77,15 +77,15 @@ def fig_arch():
     box(ax, 74, 25, 14, 9, "xtea_ks", "64 級 pipeline", fs=10)
     box(ax, 46, 8, 44, 10, "disp：HDMI 顯示控制器", "行緩衝（BRAM）→ 640×480@60 掃描")
     # 外部
-    box(ax, 102, 42, 16, 9, "板子 IO", "按鈕、開關、LED、七段", kind="ext", fs=10)
+    box(ax, 102, 42, 16, 9, "板子 IO", "按鈕、開關、LED", kind="ext", fs=10)
     box(ax, 102, 8, 16, 10, "ADV7511", "→ HDMI 螢幕", kind="ext", fs=10)
     # 連線
-    wire(ax, [(31, 47.5), (46, 47.5)], "GP0：AXI-Lite", color=LINK, lpos=0)
-    wire(ax, [(46, 44), (38, 44), (38, 37.5), (31, 37.5)], "IRQ 61", dashed=True, lpos=1, loff=(3.6, -1.2))
+    wire(ax, [(31, 39.5), (38, 39.5), (38, 48.5), (46, 48.5)], "GP0：AXI-Lite", color=LINK, lpos=2, loff=(-3.4, 1.3))
+    wire(ax, [(46, 44), (43, 44), (43, 35.5), (31, 35.5)], "IRQ 61", dashed=True, lpos=2, loff=(1.5, -2.8))
     wire(ax, [(46, 27), (24, 27), (24, 20)], "HP0：讀＋寫（64-bit）", color=ACCENT, lpos=0, loff=(4, 1.3), both=True)
     wire(ax, [(46, 13), (34, 13)], "HP1：只讀", lpos=0)
     wire(ax, [(66, 47.5), (102, 47.5)], "同步、解碼", lpos=0)
-    wire(ax, [(90, 13), (102, 13)], "RGB + sync", lpos=0)
+    wire(ax, [(90, 13), (102, 13)], "YCbCr＋sync", lpos=0)
     wire(ax, [(56, 42), (56, 36)], "start／done", lpos=0, loff=(5.5, -1.5), both=True)
     fig.savefig(os.path.join(HERE, "arch.png"), facecolor=PAPER)
 
@@ -225,7 +225,7 @@ def fig_dma():
     ax.text(6, 35.5, "送 AR 的三個條件（同時成立）", fontsize=9, color=INK, weight="bold", va="center")
     for i, t in enumerate(["① 還有 burst 沒讀", "② FIFO 空位 ≥ burst（先預留）", "③ 在路上的 burst < MAXOUT"]):
         ax.text(7, 31.5 - i * 4, t, fontsize=9, color=INK if i else INK, va="center")
-    ax.text(6, 20.5, "rready 永遠是 1：位置早就留好了", fontsize=8.5, color=MUTED, va="center")
+    ax.text(6, 20.5, "rready 不必等 FIFO：位置早就留好了", fontsize=8.5, color=MUTED, va="center")
     box(ax, 44, 24, 14, 12, "XOR", "R 資料 ^ 亂數", kind="node")
     box(ax, 40, 4, 22, 11, "亂數產生", "xtea_ks（64 級）／LFSR", kind="ext", fs=10)
     box(ax, 66, 22, 18, 16, "FIFO", "64 beat × 64-bit", kind="focal")
@@ -242,6 +242,27 @@ def fig_dma():
     wire(ax, [(19, 42), (19, 47)], "AR → HP0", color=LINK)
     wire(ax, [(104, 42), (104, 47)], "AW／W → HP0", color=LINK)
     fig.savefig(os.path.join(HERE, "dma.png"), facecolor=PAPER)
+
+
+def fig_fsm():
+    fig, ax = canvas(12, 6.2, 120, 62)
+    ax.text(2, 60, "crypt_dma 的三個狀態機：同時運作，所以讀和寫可以重疊", fontsize=15, color=INK, weight="bold", va="top")
+    M = [(2, "① 整體（busy）", ("IDLE", "busy = 0"), ("RUN", "busy = 1，每個 clock 計時"),
+          "start 而且 NUM ≠ 0\n鎖住設定、計數歸零", "收到最後一個 B\ndone = 1 → 中斷"),
+         (42, "② 讀取位址（arvalid）", ("等條件", "arvalid = 0"), ("送 AR", "arvalid = 1，等 arready"),
+          "還有 burst、FIFO 有空位\n進行中 < MAXOUT、GAP 數完", "arready = 1\n位址已被收下"),
+         (82, "③ 寫回（wst）", ("等資料", "wst = 0"), ("送 AW＋W", "wst = 1，連續送一個 burst"),
+          "FIFO 滿一個 burst\n而且上一個 AW 已送出", "最後一拍 W 被收下\n（wlast 且 wready）")]
+    for x, title, a, b, down, up in M:
+        box(ax, x, 5, 36, 48, title, kind="zone")
+        box(ax, x + 3, 36, 30, 10, *a)
+        box(ax, x + 3, 8, 30, 10, *b, kind="focal")
+        wire(ax, [(x + 6, 36), (x + 6, 18)])
+        wire(ax, [(x + 30, 18), (x + 30, 36)])
+        ax.text(x + 7.2, 31.2, down, ha="left", va="center", fontsize=8.5, color=INK, linespacing=1.5)
+        ax.text(x + 28.8, 22.8, up, ha="right", va="center", fontsize=8.5, color=ACCENT, linespacing=1.5)
+    ax.text(2, 2, "②、③ 只在 RUN 時動作。reset 後都回到上面的狀態；RUN 時再寫 START 無效。NUM = 0 時不進 RUN，直接 done。", fontsize=9, color=MUTED, va="center")
+    fig.savefig(os.path.join(HERE, "fsm.png"), facecolor=PAPER)
 
 
 def fig_xtea():
@@ -305,6 +326,7 @@ if __name__ == "__main__":
     fig_ppa()
     fig_seq()
     fig_dma()
+    fig_fsm()
     fig_xtea()
     fig_hdmi()
     print("ok")

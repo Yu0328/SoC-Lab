@@ -10,7 +10,7 @@
 | [HW2](HW2/README.md) | Zynq-7020 手冊中的 BSP／ISR 章節；GIC 中斷暫存器（IRQ #、pending、mask）；EGO-XZ7 上用 AXI GPIO + 按鈕中斷寫 Driver 和 ISR（跑馬燈暫停／繼續） 
 | [HW3](HW3/README.md) | 透過 SD 卡開機把 Linux 跑起來；在 U-Boot 中手動載入 kernel／device tree 開機 
 | [HW4](HW4/README.md) | 把 HW2 RTL 版的自訂 AXI IP 寫成 Linux char device driver（`/dev/btnled`、ISR）＋ 應用程式（跑馬燈暫停／繼續） 
-| [期末專案](Final/README.md) | axicrypt：AXI DMA 影像加解密引擎（XTEA-CTR／LFSR，AXI4 Master 讀寫重疊）＋ 自己寫的 HDMI 顯示控制器；Linux driver `/dev/axicrypt`；按板子按鈕即時加解密螢幕上的圖，硬體比 CPU 快 62 倍 
+| [期末專案](Final/README.md) | axicrypt：AXI DMA 影像加解密引擎（XTEA-CTR／LFSR，AXI4 Master 讀寫重疊）＋ 自己寫的 HDMI 顯示控制器；Linux driver `/dev/axicrypt`；按板子按鈕即時加解密螢幕上的圖片或影片，硬體比 CPU 快 62 倍 
 
 ## 目錄
 
@@ -39,13 +39,12 @@ SoC-Lab/
     ├── rtl/             HW2 RTL 版的 IP（btn_led_axi.v）與腳位
     └── scripts/         產生 bitstream、編譯、板上換 PL 的腳本
 └── Final/
-    ├── README.md        技術文件：規格、架構、操作、驗證、PPA
-    ├── README_old.md    完整版技術文件（分析、driver 內部、開發歷程）
+    ├── README.md        技術文件：規格、系統分析、架構、操作、驗證、PPA、demo 影片
     ├── rtl/             crypt_ip（AXI-Lite Slave）、crypt_dma（加密 DMA）、xtea_ks（XTEA pipeline）、disp（HDMI）
     ├── sim/             golden model、testbench
     ├── vivado/          block design → bitstream 的腳本、腳位
     ├── sw/              driver、app、ioctl 定義
-    ├── board/、pc/      上板腳本、圖片轉檔
+    ├── board/、pc/      上板腳本、圖片和影片轉檔
     ├── docs/            架構圖、block design、時序圖
     └── build/           編譯好的 bitstream、driver、app、Vivado 報告
 ```
