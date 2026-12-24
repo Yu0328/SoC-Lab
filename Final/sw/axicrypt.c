@@ -1,15 +1,19 @@
 // 期末專案應用程式：AXI DMA 影像加解密
 //
-//   ./axicrypt demo <320x240.ppm> [--net] [--order N]
+//   ./axicrypt demo <320x240.ppm> [--video frames.mjpg] [--fps N] [--net] [--order N]
 //        HDMI demo：圖片放進畫面記憶體並顯示在螢幕上，然後看板子的按鈕
 //          BTNC  用 XTEA 加密／解密（key = 指撥開關 SW3~0，七段顯示器會顯示是第幾把）
 //          BTNL  用 LFSR 加密／解密（同一把 key）
 //          BTNU  換回原圖
+//          BTNR  切到影片（有給 --video 時；影片裡再按 BTNR 切回圖片）
 //          BTND  結束
 //          SW7   慢動作：IP 每讀一批就停一下，螢幕上看得到 DMA 一批一批往下掃
 //        每按一次都會用 CPU 算一次比對結果和時間。--net：同時把畫面傳給筆電（pc/netview.py，port 5000）
 //   ./axicrypt file <lfsr|xtea> <key> <in.pgm|in.ppm> <out> [burst] [maxout]
 //        檔案加解密：像素交給 IP，header 不動；同一把 key 再做一次就還原
+//   ./axicrypt video <frames.mjpg> [fps]
+//        影片：320×240 JPEG 連續播放（pc/video_prep.sh 產生）；BTNC 硬體 XTEA 開／關、BTNL CPU XTEA 開／關（比 fps）、BTND 結束
+//        SW6 = nonce：每張畫面換 key；關掉時每張用同一串亂數，加密後還看得出動作（CTR 重複使用亂數的弱點）
 //   ./axicrypt bench           PPA：同一份 512 KB 資料，各種模式／burst／maxout，硬體和 CPU 比時間、比結果
 //   ./axicrypt disp <0|1> [order]、./axicrypt i2c <reg> [val]    HDMI 除錯用
 //
@@ -26,6 +30,11 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include "axicrypt.h"
+
+#define STBI_ONLY_JPEG
+#define STBI_NO_STDIO
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"          // public domain 的 JPEG 解碼（github.com/nothings/stb）：板子上沒有 ffmpeg／PIL
 
 #define FB_WORDS   (AXICRYPT_FB_W * AXICRYPT_FB_H)
 #define SLOW_BURST 8
@@ -311,7 +320,9 @@ static void net_send(const char *info)
 	}
 }
 
-static int demo(const char *path, int net, int order)
+static int video(const char *path, int fps, int order);
+
+static int demo(const char *path, int net, int order, const char *vpath, int fps)
 {
 	uint32_t io, last = 0, k[4], v;
 	char info[200] = "原圖";
@@ -323,6 +334,7 @@ static int demo(const char *path, int net, int order)
 	memcpy(cur, orig, sizeof(orig));
 	if (put_buf(orig, sizeof(orig), 0))
 		return 1;
+	ioctl(fd, AXICRYPT_FB, &(uint32_t){ 0 });   // video 可能把 HDMI 指到別的位置
 	v = 1 | (order << 1);
 	if (ioctl(fd, AXICRYPT_DISP, &v)) {
 		perror("ioctl AXICRYPT_DISP（ADV7511 設定失敗？）");
@@ -349,7 +361,19 @@ static int demo(const char *path, int net, int order)
 		last = io;
 		if (press & AXICRYPT_BTN_D)
 			quit = 1;
-		else if (press & AXICRYPT_BTN_U) {
+		else if ((press & AXICRYPT_BTN_R) && vpath) {
+			int r = video(vpath, fps, order);
+			if (r == 1)
+				return 1;
+			quit = !r;
+			if (put_buf(cur, sizeof(cur), 0))         // 回到圖片：畫面還原成切走前的樣子
+				return 1;
+			ioctl(fd, AXICRYPT_SET_LED, &(uint32_t){ memcmp(cur, orig, sizeof(cur)) ? 0xFF : 0 });
+			ioctl(fd, AXICRYPT_GET_IO, &last);
+			puts("圖片：BTNC = XTEA、BTNL = LFSR、BTNU = 原圖、BTNR = 影片、BTND = 結束");
+			fflush(stdout);
+			continue;
+		} else if (press & AXICRYPT_BTN_U) {
 			memcpy(shadow, orig, sizeof(orig));
 			memcpy(cur, orig, sizeof(orig));
 			if (put_buf(orig, sizeof(orig), 0))
@@ -396,6 +420,175 @@ static int demo(const char *path, int net, int order)
 	return 0;
 }
 
+// ======================= 影片 =======================
+// JPEG 一張接一張的檔案 → 全部先解成 0x00RRGGBB（播放時不被解碼拖慢）→ 循環播放
+// double buffering：寫進看不到的那塊 → （加密）→ HDMI 切過去 → 等下一張畫面開始，舊的那塊才能再寫
+// 3×5 點陣字（每列 3 bit，由上往下），放大 3 倍畫在畫面左上角：顯示模式和 fps
+// 回傳黑底的寬度（像素），高度固定 21 行
+static int draw_text(uint32_t *fb, const char *t)
+{
+	static const char *ch = "0123456789.OFHWCPUNS ";
+	static const uint16_t g[] = { 0x7B6F, 0x2C97, 0x73E7, 0x73CF, 0x5BC9, 0x79CF, 0x79EF, 0x7249, 0x7BEF, 0x7BCF,
+				      0x0002, 0x7B6F, 0x79A4, 0x5BED, 0x5B7D, 0x7927, 0x7BE4, 0x5B6F, 0x5FED, 0x79CF, 0 };
+	int n = strlen(t), x, y, i;
+
+	for (y = 0; y < 21; y++)                           // 黑底
+		for (x = 0; x < n * 12 + 6; x++)
+			fb[y * AXICRYPT_FB_W + x] = 0;
+	for (i = 0; i < n; i++) {
+		const char *q = strchr(ch, t[i]);
+		uint16_t b = q ? g[q - ch] : 0;
+		for (y = 0; y < 15; y++)
+			for (x = 0; x < 9; x++)
+				if (b >> (14 - (y / 3) * 3 - x / 3) & 1)
+					fb[(y + 3) * AXICRYPT_FB_W + 3 + i * 12 + x] = 0xFFFF00;
+	}
+	return n * 12 + 6;
+}
+
+// 回傳 0 = BTND 結束、3 = BTNR 切回圖片、1 = 錯誤
+static int video(const char *path, int fps, int order)
+{
+	static const char *name[3] = { "原影片", "硬體 XTEA", "CPU XTEA" };
+	static const char *tag[3] = { "OFF", "HW", "CPU" };
+	static uint32_t *frames;                           // 解碼一次就留著：圖片／影片來回切換不用重解
+	static int n;
+	FILE *f;
+	uint8_t *file;
+	uint32_t *tmp, io, last, k[4], v, fr, seq = 0;
+	long len, p, e;
+	int i, mode = 0, back = 1, cnt = 0, w, h, c, ret = 0;
+	double next, t1, enc = 0, shown = 0;
+	char txt[32];
+
+	tmp = malloc(AXICRYPT_FB_SIZE);
+	if (!tmp)
+		return 1;
+	if (frames)
+		goto play;
+	f = fopen(path, "rb");
+	if (!f) {
+		perror(path);
+		return 1;
+	}
+	fseek(f, 0, SEEK_END);
+	len = ftell(f);
+	rewind(f);
+	file = malloc(len);
+	if (!file || fread(file, 1, len, f) != (size_t)len) {
+		fprintf(stderr, "%s: 讀檔失敗\n", path);
+		return 1;
+	}
+	fclose(f);
+	for (p = 0; p + 4 < len; p = e + 2) {           // ffmpeg 的 mjpeg：每張 FFD8 開頭、FFD9 結尾，中間不會出現 FFD9
+		uint8_t *rgb;
+		for (e = p + 2; e + 1 < len && !(file[e] == 0xFF && file[e + 1] == 0xD9); e++)
+			;
+		rgb = stbi_load_from_memory(file + p, e + 2 - p, &w, &h, &c, 3);
+		if (!rgb || w != AXICRYPT_FB_W || h != AXICRYPT_FB_H) {
+			fprintf(stderr, "第 %d 張不是 320x240 JPEG\n", n);
+			return 1;
+		}
+		frames = realloc(frames, (size_t)(n + 1) * AXICRYPT_FB_SIZE);
+		if (!frames) {
+			fputs("記憶體不夠\n", stderr);
+			return 1;
+		}
+		for (i = 0; i < FB_WORDS; i++)
+			frames[(size_t)n * FB_WORDS + i] = rgb[3 * i] << 16 | rgb[3 * i + 1] << 8 | rgb[3 * i + 2];
+		stbi_image_free(rgb);
+		n++;
+	}
+	free(file);
+	if (!n)
+		return 1;
+play:
+	printf("影片 %d 張、%d fps；BTNC 硬體 XTEA、BTNL CPU XTEA、BTNR 切回圖片、BTND 結束；SW3~0 選 key、SW6 nonce\n", n, fps);
+	if (put_buf(frames, AXICRYPT_FB_SIZE, 0) || ioctl(fd, AXICRYPT_FB, &(uint32_t){ 0 }))
+		return 1;
+	v = 1 | (order << 1);
+	if (ioctl(fd, AXICRYPT_DISP, &v)) {
+		perror("ioctl AXICRYPT_DISP");
+		return 1;
+	}
+	ioctl(fd, AXICRYPT_SET_LED, &(uint32_t){ 0 });
+	ioctl(fd, AXICRYPT_GET_IO, &last);                 // 切進來時還按著的 BTNR 不算
+	next = t1 = now_us();
+	for (i = 0;; i = (i + 1) % n) {
+		uint32_t *src = frames + (size_t)i * FB_WORDS, press;
+		int off = back * AXICRYPT_FB_SIZE;
+		double t0, now;
+
+		if (ioctl(fd, AXICRYPT_GET_IO, &io))
+			return 1;
+		press = io & ~last & 0x1F;
+		last = io;
+		if (press & (AXICRYPT_BTN_D | AXICRYPT_BTN_R)) {
+			ret = press & AXICRYPT_BTN_D ? 0 : 3;
+			break;
+		}
+		if (press & (AXICRYPT_BTN_C | AXICRYPT_BTN_L)) {
+			int want = press & AXICRYPT_BTN_C ? 1 : 2;
+			mode = mode == want ? 0 : want;
+			ioctl(fd, AXICRYPT_SET_LED, &(uint32_t){ mode ? 0xFF : 0 });
+			cnt = 0;
+			enc = 0;
+			t1 = now_us();
+		}
+		key_expand((io >> 8) & 0xF, k);
+		if (io >> 14 & 1)                      // SW6 nonce：每張畫面的 key 都不同 → 亂數不重複
+			k[0] ^= ++seq;
+		memcpy(tmp, src, AXICRYPT_FB_SIZE);
+		snprintf(txt, sizeof(txt), "%s %.1f FPS%s", tag[mode], shown, io >> 14 & 1 ? " N" : "");
+		t0 = now_us();
+		if (mode == 2) {                       // CPU 加密：算完才寫進去
+			cpu_xtea(tmp, FB_WORDS, k);
+			enc += now_us() - t0;
+			draw_text(tmp, txt);               // 加密完才畫字：加密中也看得到 fps
+			if (put_buf(tmp, AXICRYPT_FB_SIZE, off))
+				return 1;
+		} else {
+			long cyc = 0;
+			if (put_buf(tmp, AXICRYPT_FB_SIZE, off) ||
+			    (mode == 1 && (cyc = hw_run(off, AXICRYPT_FB_SIZE, 16, 4, 0, AXICRYPT_XTEA, k)) < 0))
+				return 1;
+			enc += cyc / 100.0;
+			w = draw_text(tmp, txt);           // IP 加密完，只把字那一小塊蓋上去
+			for (c = 0; c < 21; c++)
+				if (put_buf(tmp + c * AXICRYPT_FB_W, w * 4, off + c * AXICRYPT_FB_W * 4))
+					return 1;
+		}
+		ioctl(fd, AXICRYPT_FRAMES, &fr);
+		if (ioctl(fd, AXICRYPT_FB, &(uint32_t){ off }))
+			return 1;
+		do {                                   // 等 HDMI 開始掃新的一張：之後舊的那塊才沒人在讀
+			usleep(1000);
+			ioctl(fd, AXICRYPT_FRAMES, &v);
+		} while (v == fr);
+		back ^= 1;
+
+		now = now_us();
+		if (++cnt, now - t1 >= 1e6) {
+			shown = cnt * 1e6 / (now - t1);
+			printf("%-10s | %5.1f fps | 加密一張 %6.0f us%s\n", name[mode], shown, enc / cnt,
+			       io >> 14 & 1 ? " | nonce" : "");
+			fflush(stdout);
+			cnt = 0;
+			enc = 0;
+			t1 = now;
+		}
+		next += 1e6 / fps;
+		if (next > now)
+			usleep(next - now);
+		else
+			next = now;                        // 來不及：不追，直接掉格
+	}
+	ioctl(fd, AXICRYPT_FB, &(uint32_t){ 0 });
+	ioctl(fd, AXICRYPT_SET_LED, &(uint32_t){ 0 });
+	free(tmp);
+	return ret;
+}
+
 int main(int argc, char **argv)
 {
 	int ret = 2;
@@ -410,15 +603,22 @@ int main(int argc, char **argv)
 	else if (argc >= 6 && !strcmp(argv[1], "file") && parse_mode(argv[2]) >= 0)
 		ret = crypt_file(parse_mode(argv[2]), strtoul(argv[3], NULL, 0), argv[4], argv[5],
 				 argc > 6 ? atoi(argv[6]) : 16, argc > 7 ? atoi(argv[7]) : 4);
+	else if (argc >= 3 && !strcmp(argv[1], "video"))
+		ret = video(argv[2], argc > 3 ? atoi(argv[3]) : 30, 3) == 1;
 	else if (argc >= 3 && !strcmp(argv[1], "demo")) {
-		int i, net = 0, order = 3;   // 3 = Y／C、Cb／Cr 都對調：這塊板子上板試出來的
+		int i, net = 0, order = 3, fps = 30;   // order 3 = Y／C、Cb／Cr 都對調：這塊板子上板試出來的
+		const char *vpath = NULL;
 		for (i = 3; i < argc; i++) {
 			if (!strcmp(argv[i], "--net"))
 				net = 1;
+			else if (!strcmp(argv[i], "--video") && i + 1 < argc)
+				vpath = argv[++i];
+			else if (!strcmp(argv[i], "--fps") && i + 1 < argc)
+				fps = atoi(argv[++i]);
 			else if (!strcmp(argv[i], "--order") && i + 1 < argc)
 				order = atoi(argv[++i]);
 		}
-		ret = demo(argv[2], net, order);
+		ret = demo(argv[2], net, order, vpath, fps);
 	} else if (argc >= 3 && !strcmp(argv[1], "disp")) {
 		uint32_t v = atoi(argv[2]) | ((argc > 3 ? atoi(argv[3]) : 3) << 1), fr0, fr1;
 		ret = ioctl(fd, AXICRYPT_DISP, &v) ? (perror("ioctl AXICRYPT_DISP"), 1) : 0;
@@ -435,7 +635,7 @@ int main(int argc, char **argv)
 			printf("ADV7511[0x%02lx] %s 0x%02x\n", strtoul(argv[2], NULL, 0) & 0xFF,
 			       argc > 3 ? "<-" : "=", argc > 3 ? (unsigned)strtoul(argv[3], NULL, 0) & 0xFF : v);
 	} else
-		fprintf(stderr, "usage: %s demo <320x240.ppm> [--net] [--order N] | bench |\n"
+		fprintf(stderr, "usage: %s demo <320x240.ppm> [--video f.mjpg] [--fps N] [--net] [--order N] | video <frames.mjpg> [fps] | bench |\n"
 			"       file <lfsr|xtea> <key> <in> <out> [burst] [maxout] | disp <0|1> [order] | i2c <reg> [val]\n",
 			argv[0]);
 	close(fd);

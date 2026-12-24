@@ -288,6 +288,13 @@ static long ac_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 		return put_user(ioread32(regs + REG_IO), (u32 __user *)arg);
 	case AXICRYPT_FRAMES:
 		return put_user(ioread32(regs + REG_FRAMES), (u32 __user *)arg);
+	case AXICRYPT_FB:
+		if (get_user(v, (u32 __user *)arg))
+			return -EFAULT;
+		if (v % 128 || v > AXICRYPT_BUF_SIZE - AXICRYPT_FB_SIZE)
+			return -EINVAL;
+		iowrite32(buf_dma + v, regs + REG_FB);
+		return 0;
 	case AXICRYPT_DISP:
 		if (get_user(v, (u32 __user *)arg))
 			return -EFAULT;

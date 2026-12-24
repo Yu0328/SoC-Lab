@@ -8,7 +8,7 @@ SW="$(cd "$(dirname "$0")" && pwd)"
 KDIR="${KDIR:-$HOME/linux-adi40}"
 CROSS="${CROSS:-$HOME/gcc-arm-8.3/bin/arm-linux-gnueabihf-}"
 REL=$(cat "$KDIR/include/config/kernel.release")
-W=~/axicrypt_sw && rm -rf "$W" && mkdir -p "$W" && cp "$SW"/{axicrypt_drv.c,axicrypt.h,axicrypt.c,Makefile} "$W"/
+W=~/axicrypt_sw && rm -rf "$W" && mkdir -p "$W" && cp "$SW"/{axicrypt_drv.c,axicrypt.h,axicrypt.c,stb_image.h,Makefile} "$W"/
 make -C "$W" KDIR="$KDIR" CROSS="$CROSS"
 OUT="$SW/../build/$REL" && mkdir -p "$OUT"
 cp "$W/axicrypt_drv.ko" "$W/axicrypt" "$OUT/"

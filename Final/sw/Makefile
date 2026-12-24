@@ -10,7 +10,7 @@ axicrypt_drv.ko: axicrypt_drv.c axicrypt.h
 	$(MAKE) -C $(KDIR) M=$(CURDIR) ARCH=arm CROSS_COMPILE=$(CROSS) modules
 
 # static：不用管板子上的 libc 版本
-axicrypt: axicrypt.c axicrypt.h
+axicrypt: axicrypt.c axicrypt.h stb_image.h
 	$(CROSS)gcc -static -O2 -s -Wall -o $@ axicrypt.c -lm
 
 clean:

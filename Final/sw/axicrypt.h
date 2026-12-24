@@ -37,6 +37,7 @@ struct axicrypt_op {
 #define AXICRYPT_DISP     _IOW('x', 4, uint32_t)    // bit0 開關、bit1 Y／C 對調、bit2 Cb／Cr 對調；第一次開會設定 ADV7511
 #define AXICRYPT_I2C      _IOWR('x', 5, uint32_t)   // in：(寫?1:0)<<16 | reg<<8 | val；out：讀到的值
 #define AXICRYPT_FRAMES   _IOR('x', 6, uint32_t)
+#define AXICRYPT_FB       _IOW('x', 7, uint32_t)    // HDMI 改顯示 buffer 的哪個位置（128 的倍數），影片 double buffering 用
 
 #define AXICRYPT_BTN_U  0x01
 #define AXICRYPT_BTN_D  0x02
