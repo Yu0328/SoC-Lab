@@ -4,16 +4,15 @@
 param([string]$Image = '', [string]$Port = 'COM11')
 $ErrorActionPreference = 'Stop'
 $final = Split-Path $PSScriptRoot
-$hw4 = Join-Path $final '..\HW4'
 $out = Join-Path $final 'build\crypt'
 $py = (Get-Command python).Source
 
 Remove-Item "$out\plain.p?m" -ErrorAction SilentlyContinue
 if ($Image) { & $py "$final\pc\crypt_demo.py" prep $Image } else { & $py "$final\pc\crypt_demo.py" prep }
 $ext = if (Test-Path "$out\plain.ppm") { 'ppm' } else { 'pgm' }   # 彩色 PPM 或灰階 PGM
-& "$hw4\serial_push.ps1" "$out\plain.$ext" "/root/axicrypt/plain.$ext" $Port
+& "$PSScriptRoot\serial_push.ps1" "$out\plain.$ext" "/root/axicrypt/plain.$ext" $Port
 if ($LASTEXITCODE) { exit 1 }
-& "$hw4\serial_run.ps1" "6|cd /root/axicrypt && ./axicrypt file xtea 3 plain.$ext enc.$ext && ./axicrypt file xtea 3 enc.$ext dec.$ext && ./axicrypt file xtea 4 enc.$ext wrong.$ext && cmp plain.$ext dec.$ext && echo RESTORE_OK"
+& "$PSScriptRoot\serial_run.ps1" "6|cd /root/axicrypt && ./axicrypt file xtea 3 plain.$ext enc.$ext && ./axicrypt file xtea 3 enc.$ext dec.$ext && ./axicrypt file xtea 4 enc.$ext wrong.$ext && cmp plain.$ext dec.$ext && echo RESTORE_OK"
 
 # 從板子拉檔：md5sum + base64 印到序列埠，收到 __END__ 為止
 function Pull-File($remote, $local) {

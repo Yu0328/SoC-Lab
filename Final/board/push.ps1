@@ -1,10 +1,10 @@
 ﻿# 把建好的檔案從筆電經 COM port 傳到板子的 /root/axicrypt/（板子要已登入、停在 shell；PuTTY 要先關）
 #   powershell -File board\push.ps1 [COM11] [kernel 版本，預設 4.0.0]
-# 用 HW4\serial_push.ps1 一個一個傳（會比對 md5）。執行檔先 gzip 再傳，比較快。
+# 用 board\serial_push.ps1 一個一個傳（會比對 md5）。執行檔先 gzip 再傳，比較快。
 param([string]$Port = 'COM11', [string]$Kernel = '4.0.0')
 $ErrorActionPreference = 'Stop'
 $final = Split-Path $PSScriptRoot
-$push = Join-Path $final '..\HW4\serial_push.ps1'
+$push = Join-Path $PSScriptRoot 'serial_push.ps1'
 $tmp = Join-Path $env:TEMP 'axicrypt_push'
 New-Item -ItemType Directory -Force $tmp | Out-Null
 # 執行檔 gzip（Windows 沒有 gzip，用 .NET）
@@ -20,6 +20,6 @@ $files = @(
     @("$final\board\start.sh",                 '/root/axicrypt/start.sh'),
     @("$final\build\crypt\demo.ppm",          '/root/axicrypt/demo.ppm')
 )
-& (Join-Path $final '..\HW4\serial_run.ps1') 'mkdir -p /root/axicrypt'
+& (Join-Path $PSScriptRoot 'serial_run.ps1') 'mkdir -p /root/axicrypt'
 foreach ($f in $files) { & $push $f[0] $f[1] $Port; if ($LASTEXITCODE) { exit 1 } }
-& (Join-Path $final '..\HW4\serial_run.ps1') 'cd /root/axicrypt && gunzip -f axicrypt.gz && chmod +x axicrypt && ls -l'
+& (Join-Path $PSScriptRoot 'serial_run.ps1') 'cd /root/axicrypt && gunzip -f axicrypt.gz && chmod +x axicrypt && ls -l'

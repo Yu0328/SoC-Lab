@@ -1,0 +1,16 @@
+# 開機自動換 PL、insmod、開始 HDMI demo（需要 image.ub 已用 fit_noaxi.py 停用原本的 HDMI 設計）
+#   cp axicrypt.service /etc/systemd/system/ && systemctl enable axicrypt
+#   手動操作前先 systemctl stop axicrypt；BTND 結束後重新開始：systemctl restart axicrypt；不要自動執行就 systemctl disable axicrypt
+[Unit]
+Description=axicrypt PL + driver + HDMI demo
+After=multi-user.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/axicrypt
+# driver 已經載入（例如 BTND 結束後 systemctl restart axicrypt）就不要再換 PL：HDMI 還在讀 DDR 時重燒 PL 可能卡死匯流排
+ExecStartPre=/bin/sh -c 'lsmod | grep -q axicrypt_drv || sh /root/axicrypt/start.sh'
+ExecStart=/root/axicrypt/axicrypt demo /root/axicrypt/demo.ppm --video /root/axicrypt/video.mjpg
+
+[Install]
+WantedBy=multi-user.target
