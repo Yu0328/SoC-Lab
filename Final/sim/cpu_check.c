@@ -1,5 +1,5 @@
 // 檢查 app 裡的 CPU 版本（sw/axicrypt.c 的 cpu_lfsr、cpu_xtea）和 golden model 一樣
-//   在 WSL：gcc -o /tmp/cpu_check cpu_check.c && /tmp/cpu_check   （先跑過 run.sh 產生 *.hex）
+//   在 WSL：gcc -w -o /tmp/cpu_check cpu_check.c -lm && /tmp/cpu_check   （先跑過 run.sh 產生 *.hex）
 #define main app_main
 #include "../sw/axicrypt.c"
 #undef main
