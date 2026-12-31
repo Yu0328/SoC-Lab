@@ -204,7 +204,7 @@ $$
 C_i = P_i \oplus \mathrm{XTEA}_K(i), \qquad P_i = C_i \oplus \mathrm{XTEA}_K(i)
 $$
 
-XTEA 把 64 bit 分成 $v_0$、$v_1$（CTR 模式時 $v_0 = i$、$v_1 = 0$），重複 32 輪，每輪先後更新兩半。$\delta$ = `0x9E3779B9`，s 從 0 開始：
+XTEA 把 64 bit 分成 $v_0$ 和 $v_1$ 兩半（CTR 模式時 $v_0 = i$ 而 $v_1 = 0$ ），重複 32 輪，每輪先後更新這兩半。常數 $\delta$ = `0x9E3779B9`，s 從 0 開始：
 
 $$
 v_0 \leftarrow v_0 + \Big(\big((v_1 \ll 4) \oplus (v_1 \gg 5)\big) + v_1\Big) \oplus \big(s + K[s \bmod 4]\big), \qquad s \leftarrow s + \delta
